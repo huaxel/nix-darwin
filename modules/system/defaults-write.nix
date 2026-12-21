@@ -22,6 +22,18 @@ let
       defaultsToList domain attrs
     );
 
+  asuser =
+    cmd:
+    let
+      user = escapeShellArg config.system.primaryUser;
+    in
+    ''launchctl asuser "$(id -u -- ${user})" sudo --user=${user} -- ${cmd}'';
+
+  # Hash the user's current defaults for a domain so UI restarts only happen
+  # when the written values actually changed.
+  readUserDefaultsHash =
+    domain: "{ ${asuser "defaults read ${domain} 2>/dev/null || true"}; } | sha256";
+
   # Filter out options to not pass through
   # dock has alias options that we need to ignore
   dockFiltered = (builtins.removeAttrs cfg.dock [ "expose-group-by-app" ]);
@@ -157,6 +169,14 @@ in
           # Set defaults
           echo >&2 "user defaults..."
 
+          ${optionalString (length finder > 0) ''
+            _previousFinderDefaults=$(${readUserDefaultsHash "com.apple.finder"})
+          ''}
+          ${optionalString (length menuExtraClock > 0 || length controlcenter > 0) ''
+            _previousMenuExtraClockDefaults=$(${readUserDefaultsHash "com.apple.menuextra.clock"})
+            _previousControlCenterDefaults=$(${readUserDefaultsHash "~${config.system.primaryUser}/Library/Preferences/ByHost/com.apple.controlcenter"})
+          ''}
+
           ${concatStringsSep "\n" NSGlobalDomain}
 
           ${concatStringsSep "\n" GlobalPreferences}
@@ -183,6 +203,27 @@ in
           ${optionalString (length dock > 0) ''
             echo >&2 "restarting Dock..."
             killall -qu ${escapeShellArg config.system.primaryUser} Dock || true
+          ''}
+
+          ${optionalString (length finder > 0) ''
+            _currentFinderDefaults=$(${readUserDefaultsHash "com.apple.finder"})
+            if [[ "$_previousFinderDefaults" != "$_currentFinderDefaults" ]]; then
+              echo >&2 "restarting Finder..."
+              killall -qu ${escapeShellArg config.system.primaryUser} Finder || true
+            fi
+          ''}
+
+          ${optionalString (length menuExtraClock > 0 || length controlcenter > 0) ''
+            _currentMenuExtraClockDefaults=$(${readUserDefaultsHash "com.apple.menuextra.clock"})
+            _currentControlCenterDefaults=$(${readUserDefaultsHash "~${config.system.primaryUser}/Library/Preferences/ByHost/com.apple.controlcenter"})
+            if [[ "$_previousMenuExtraClockDefaults" != "$_currentMenuExtraClockDefaults" || "$_previousControlCenterDefaults" != "$_currentControlCenterDefaults" ]]; then
+              echo >&2 "restarting ControlCenter..."
+              killall -qu ${escapeShellArg config.system.primaryUser} ControlCenter || true
+
+              # SystemUIServer still owns legacy menu bar extras on older macOS releases.
+              echo >&2 "restarting SystemUIServer..."
+              killall -qu ${escapeShellArg config.system.primaryUser} SystemUIServer || true
+            fi
           ''}
         '';
 
