@@ -196,6 +196,7 @@ in
   tests.services-sketchybar = makeTest ./tests/services-sketchybar.nix;
   tests.services-tailscale = makeTest ./tests/services-tailscale.nix;
   tests.services-rayfish = makeTest ./tests/services-rayfish.nix;
+  tests.system-defaults-delete = makeTest ./tests/system-defaults-delete.nix;
   tests.system-defaults-write = makeTest ./tests/system-defaults-write.nix;
   tests.system-environment = makeTest ./tests/system-environment.nix;
   tests.system-keyboard-mapping = makeTest ./tests/system-keyboard-mapping.nix;

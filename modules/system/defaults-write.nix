@@ -11,8 +11,11 @@ let
       escapeShellArg (generators.toPlist { escape = true; } value)
     }";
 
+  deleteDefault = domain: key: "defaults delete ${domain} ${escapeShellArg key} 2>/dev/null || true";
+
   defaultsToList =
     domain: attrs: mapAttrsToList (writeDefault domain) (filterAttrs (n: v: v != null) attrs);
+  deletesToList = domain: keys: map (deleteDefault domain) keys;
   userDefaultsToList =
     domain: attrs:
     let
@@ -20,6 +23,14 @@ let
     in
     map (cmd: ''launchctl asuser "$(id -u -- ${user})" sudo --user=${user} -- ${cmd}'') (
       defaultsToList domain attrs
+    );
+  userDeletesToList =
+    domain: keys:
+    let
+      user = escapeShellArg config.system.primaryUser;
+    in
+    map (cmd: ''launchctl asuser "$(id -u -- ${user})" sudo --user=${user} -- ${cmd}'') (
+      deletesToList domain keys
     );
 
   # Filter out options to not pass through
@@ -32,6 +43,9 @@ let
   SoftwareUpdate = defaultsToList "/Library/Preferences/com.apple.SoftwareUpdate" cfg.SoftwareUpdate;
   CustomSystemPreferences = flatten (
     mapAttrsToList (name: value: defaultsToList name value) cfg.CustomSystemPreferences
+  );
+  deleteSystemPreferences = flatten (
+    mapAttrsToList (name: keys: deletesToList name keys) cfg.deleteSystemPreferences
   );
 
   # userDefaults
@@ -57,6 +71,9 @@ let
   controlcenter = userDefaultsToList "~${config.system.primaryUser}/Library/Preferences/ByHost/com.apple.controlcenter" cfg.controlcenter;
   CustomUserPreferences = flatten (
     mapAttrsToList (name: value: userDefaultsToList name value) cfg.CustomUserPreferences
+  );
+  deleteUserPreferences = flatten (
+    mapAttrsToList (name: keys: userDeletesToList name keys) cfg.deleteUserPreferences
   );
 
   mkIfLists = list: mkIf (any (attrs: attrs != [ ]) list);
@@ -92,6 +109,7 @@ in
         )
         [
           "CustomUserPreferences"
+          "deleteUserPreferences"
           ".GlobalPreferences"
           "LaunchServices"
           "NSGlobalDomain"
@@ -118,10 +136,12 @@ in
           smb
           SoftwareUpdate
           CustomSystemPreferences
+          deleteSystemPreferences
         ]
         ''
           # Set defaults
           echo >&2 "system defaults..."
+          ${concatStringsSep "\n" deleteSystemPreferences}
           ${concatStringsSep "\n" loginwindow}
           ${concatStringsSep "\n" smb}
           ${concatStringsSep "\n" SoftwareUpdate}
@@ -152,11 +172,13 @@ in
           CustomUserPreferences
           WindowManager
           controlcenter
+          deleteUserPreferences
         ]
         ''
           # Set defaults
           echo >&2 "user defaults..."
 
+          ${concatStringsSep "\n" deleteUserPreferences}
           ${concatStringsSep "\n" NSGlobalDomain}
 
           ${concatStringsSep "\n" GlobalPreferences}
