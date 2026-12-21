@@ -1,4 +1,9 @@
-{ config, pkgs, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   fakePackage = pkgs.runCommand "fake-pkg-installer" { } ''
@@ -7,6 +12,34 @@ let
   '';
 
   fakeChoices = pkgs.writeText "fake-choices.xml" "<choices/>";
+
+  fakeTools = pkgs.runCommand "fake-pkg-tools" { } ''
+    mkdir -p $out/bin
+    cat > $out/bin/installer <<'SCRIPT'
+    #!/usr/bin/env bash
+    set -euo pipefail
+    printf 'installer %s\n' "$*" >> "$FAKE_LOG"
+    if [ "''${FAKE_FAIL:-0}" = 1 ]; then
+      exit 1
+    fi
+    for id in $FAKE_RECEIPTS; do
+      touch "$FAKE_RECEIPT_DIR/$id"
+    done
+    SCRIPT
+    chmod +x $out/bin/installer
+
+    cat > $out/bin/pkgutil <<'SCRIPT'
+    #!/usr/bin/env bash
+    if [ "''${1:-}" = "--pkg-info" ] && [ -n "''${2:-}" ]; then
+      test -e "$FAKE_RECEIPT_DIR/$2"
+      exit $?
+    fi
+    exit 1
+    SCRIPT
+    chmod +x $out/bin/pkgutil
+  '';
+
+  activationScript = pkgs.writeText "pkg-installers-activation" config.system.activationScripts.pkgInstallers.text;
 in
 {
   system.pkgInstallers = {
@@ -27,6 +60,7 @@ in
 
     simple = {
       package = fakePackage;
+      pkg = "${fakePackage}/Fake.pkg";
       receipts = [ "com.example.simple" ];
       version = "0.1";
     };
@@ -42,7 +76,7 @@ in
     grep 'did not register receipt' ${config.out}/activate
     grep 'pkg-installers: note: .*reboot' ${config.out}/activate
     grep 'pkg-installers: note: .*manual approval' ${config.out}/activate
-    grep '/usr/sbin/installer -pkg' ${config.out}/activate
+    grep 'installer -pkg' ${config.out}/activate
     grep 'applyChoiceChangesXML' ${config.out}/activate
 
     grep 'com.example.demo' ${config.out}/activate
@@ -54,7 +88,46 @@ in
     grep 'post-install demo hook' ${config.out}/activate
     grep 'PKG_INSTALLER_NAME' ${config.out}/activate
 
-    grep 'pkg_installers_state_dir=/var/db/nix-darwin/pkg-installers' ${config.out}/activate
+    grep 'PKG_INSTALLERS_STATE_DIR' ${config.out}/activate
     grep 'state_value="\$pkg_path|\$version"' ${config.out}/activate
+
+    echo "checking pkg installer behavior with fake tools" >&2
+    export FAKE_LOG="$TMPDIR/installer.log"
+    export FAKE_RECEIPT_DIR="$TMPDIR/receipts"
+    export FAKE_RECEIPTS="com.example.demo com.example.demo-helper com.example.simple"
+    export PATH=${fakeTools}/bin:$PATH
+    export PKG_INSTALLERS_STATE_DIR="$TMPDIR/state"
+    mkdir -p "$FAKE_RECEIPT_DIR"
+    : > "$FAKE_LOG"
+
+    ${pkgs.bash}/bin/bash -e ${activationScript} 2> "$TMPDIR/first.err"
+    test "$(grep -c '^installer ' "$FAKE_LOG")" -eq 2
+    grep -q -- '-applyChoiceChangesXML' "$FAKE_LOG"
+    grep -q 'pre-install demo hook' "$TMPDIR/first.err"
+    grep -q 'post-install demo hook' "$TMPDIR/first.err"
+    grep -q 'require a reboot' "$TMPDIR/first.err"
+    grep -q 'manual approval' "$TMPDIR/first.err"
+    test -f "$PKG_INSTALLERS_STATE_DIR/demo.state"
+    test -f "$PKG_INSTALLERS_STATE_DIR/simple.state"
+
+    echo "checking pkg installer skips unchanged payloads" >&2
+    ${pkgs.bash}/bin/bash -e ${activationScript} 2> "$TMPDIR/second.err"
+    test "$(grep -c '^installer ' "$FAKE_LOG")" -eq 2
+    test ! -s "$TMPDIR/second.err"
+
+    echo "checking pkg installer repairs a missing receipt" >&2
+    rm "$FAKE_RECEIPT_DIR/com.example.demo-helper"
+    ${pkgs.bash}/bin/bash -e ${activationScript} 2> "$TMPDIR/third.err"
+    test "$(grep -c '^installer ' "$FAKE_LOG")" -eq 3
+    test -e "$FAKE_RECEIPT_DIR/com.example.demo-helper"
+
+    echo "checking pkg installer failure does not write state" >&2
+    rm -rf "$PKG_INSTALLERS_STATE_DIR" "$FAKE_RECEIPT_DIR"/*
+    if FAKE_FAIL=1 ${pkgs.bash}/bin/bash -e ${activationScript} 2> "$TMPDIR/fail.err"; then
+      echo "expected installer failure to fail activation" >&2
+      exit 1
+    fi
+    test ! -f "$PKG_INSTALLERS_STATE_DIR/demo.state"
+    grep -q 'failed to install demo' "$TMPDIR/fail.err"
   '';
 }

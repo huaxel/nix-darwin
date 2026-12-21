@@ -162,7 +162,7 @@ in
 
   config = {
     system.activationScripts.pkgInstallers.text = optionalString (cfg != { }) ''
-      pkg_installers_state_dir=${escapeShellArg stateDir}
+      pkg_installers_state_dir="''${PKG_INSTALLERS_STATE_DIR:-${stateDir}}"
       mkdir -p "$pkg_installers_state_dir"
 
       install_pkg() {
@@ -184,7 +184,7 @@ in
           local missing_receipt=0
           local receipt
           for receipt in "''${receipts[@]}"; do
-            if ! /usr/sbin/pkgutil --pkg-info "$receipt" >/dev/null 2>&1; then
+            if ! pkgutil --pkg-info "$receipt" >/dev/null 2>&1; then
               missing_receipt=1
               break
             fi
@@ -210,12 +210,12 @@ in
             echo >&2 "pkg-installers: choice changes file for $name does not exist: $choices"
             return 1
           fi
-          if ! /usr/sbin/installer -pkg "$pkg_path" -target / -applyChoiceChangesXML "$choices"; then
+          if ! installer -pkg "$pkg_path" -target / -applyChoiceChangesXML "$choices"; then
             echo >&2 "pkg-installers: failed to install $name"
             return 1
           fi
         else
-          if ! /usr/sbin/installer -pkg "$pkg_path" -target /; then
+          if ! installer -pkg "$pkg_path" -target /; then
             echo >&2 "pkg-installers: failed to install $name"
             return 1
           fi
@@ -223,7 +223,7 @@ in
 
         local receipt
         for receipt in "''${receipts[@]}"; do
-          if ! /usr/sbin/pkgutil --pkg-info "$receipt" >/dev/null 2>&1; then
+          if ! pkgutil --pkg-info "$receipt" >/dev/null 2>&1; then
             echo >&2 "pkg-installers: $name did not register receipt $receipt"
             return 1
           fi
