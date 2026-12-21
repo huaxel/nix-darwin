@@ -107,7 +107,7 @@ in
     : > "$FAKE_LOG"
     printf 'old|0\n' > "$PKG_INSTALLERS_STATE_DIR/obsolete.state"
     cat > "$PKG_INSTALLERS_STATE_DIR/obsolete.uninstall" <<'EOF'
-    echo obsolete-uninstall >> "$FAKE_LOG"
+    echo "obsolete-uninstall $PKG_INSTALLER_NAME" >> "$FAKE_LOG"
     EOF
 
     ${pkgs.bash}/bin/bash -e ${activationScript} 2> "$TMPDIR/first.err"
@@ -121,7 +121,7 @@ in
     test -f "$PKG_INSTALLERS_STATE_DIR/simple.state"
     grep -q 'uninstall demo hook' "$PKG_INSTALLERS_STATE_DIR/demo.uninstall"
     test ! -e "$PKG_INSTALLERS_STATE_DIR/simple.uninstall"
-    grep -q '^obsolete-uninstall$' "$FAKE_LOG"
+    grep -q '^obsolete-uninstall obsolete$' "$FAKE_LOG"
     grep -q 'pkg-installers: removing obsolete' "$TMPDIR/first.err"
     test ! -e "$PKG_INSTALLERS_STATE_DIR/obsolete.state"
     test ! -e "$PKG_INSTALLERS_STATE_DIR/obsolete.uninstall"
@@ -136,6 +136,20 @@ in
     ${pkgs.bash}/bin/bash -e ${activationScript} 2> "$TMPDIR/third.err"
     test "$(grep -c '^installer ' "$FAKE_LOG")" -eq 3
     test -e "$FAKE_RECEIPT_DIR/com.example.demo-helper"
+
+    echo "checking cleanup failure keeps state for retry" >&2
+    printf 'broken|0\n' > "$PKG_INSTALLERS_STATE_DIR/broken.state"
+    cat > "$PKG_INSTALLERS_STATE_DIR/broken.uninstall" <<'EOF'
+    exit 1
+    EOF
+    if ${pkgs.bash}/bin/bash -e ${activationScript} 2> "$TMPDIR/cleanup-fail.err"; then
+      echo "expected cleanup failure to fail activation" >&2
+      exit 1
+    fi
+    test -f "$PKG_INSTALLERS_STATE_DIR/broken.state"
+    test -f "$PKG_INSTALLERS_STATE_DIR/broken.uninstall"
+    grep -q 'failed to uninstall broken' "$TMPDIR/cleanup-fail.err"
+    rm -f "$PKG_INSTALLERS_STATE_DIR/broken.state" "$PKG_INSTALLERS_STATE_DIR/broken.uninstall"
 
     echo "checking pkg installer failure does not write state" >&2
     rm -rf "$PKG_INSTALLERS_STATE_DIR" "$FAKE_RECEIPT_DIR"/*
