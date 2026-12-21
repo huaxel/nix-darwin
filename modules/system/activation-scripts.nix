@@ -131,6 +131,7 @@ in
       ${cfg.activationScripts.etc.text}
       ${cfg.activationScripts.defaults.text}
       ${cfg.activationScripts.userDefaults.text}
+      ${cfg.activationScripts.fileFlags.text}
       ${cfg.activationScripts.launchd.text}
       ${cfg.activationScripts.userLaunchd.text}
       ${cfg.activationScripts.nix-daemon.text}

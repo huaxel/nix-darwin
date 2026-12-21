@@ -198,6 +198,7 @@ in
   tests.services-rayfish = makeTest ./tests/services-rayfish.nix;
   tests.system-defaults-write = makeTest ./tests/system-defaults-write.nix;
   tests.system-environment = makeTest ./tests/system-environment.nix;
+  tests.system-file-flags = makeTest ./tests/system-file-flags.nix;
   tests.system-keyboard-mapping = makeTest ./tests/system-keyboard-mapping.nix;
   tests.system-packages = makeTest ./tests/system-packages.nix;
   tests.system-path = makeTest ./tests/system-path.nix;

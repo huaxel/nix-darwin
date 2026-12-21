@@ -41,6 +41,7 @@
   ./system/defaults/ActivityMonitor.nix
   ./system/defaults/WindowManager.nix
   ./system/etc.nix
+  ./system/file-flags.nix
   ./system/keyboard.nix
   ./system/launchd.nix
   ./system/newsyslog.nix
