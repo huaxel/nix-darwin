@@ -15,6 +15,7 @@
   ./system/primary-user.nix
   ./system/checks.nix
   ./system/activation-scripts.nix
+  ./system/application-installers.nix
   ./system/applications.nix
   ./system/defaults-write.nix
   ./system/defaults/controlcenter.nix
