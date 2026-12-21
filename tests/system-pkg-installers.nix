@@ -122,6 +122,9 @@ in
     grep -q 'uninstall demo hook' "$PKG_INSTALLERS_STATE_DIR/demo.uninstall"
     test ! -e "$PKG_INSTALLERS_STATE_DIR/simple.uninstall"
     grep -q '^obsolete-uninstall obsolete$' "$FAKE_LOG"
+    obsolete_line=$(grep -n '^obsolete-uninstall obsolete$' "$FAKE_LOG" | cut -d: -f1)
+    first_install_line=$(grep -n '^installer ' "$FAKE_LOG" | head -1 | cut -d: -f1)
+    test "$obsolete_line" -lt "$first_install_line"
     grep -q 'pkg-installers: removing obsolete' "$TMPDIR/first.err"
     test ! -e "$PKG_INSTALLERS_STATE_DIR/obsolete.state"
     test ! -e "$PKG_INSTALLERS_STATE_DIR/obsolete.uninstall"
