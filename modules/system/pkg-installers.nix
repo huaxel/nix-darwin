@@ -312,12 +312,12 @@ in
           done
         }
 
-        ${concatStringsSep "\n" (imap0 renderHooks packages)}
-        ${concatStringsSep "\n" (imap0 renderInvocation packages)}
-
         if [[ "$cleanup_enabled" == "true" ]]; then
           cleanup_pkg_installers
         fi
+
+        ${concatStringsSep "\n" (imap0 renderHooks packages)}
+        ${concatStringsSep "\n" (imap0 renderInvocation packages)}
     '';
   };
 }
