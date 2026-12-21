@@ -8,6 +8,7 @@ with lib;
 
 let
   cfg = config.system.pkgInstallers;
+  cleanup = config.system.pkgInstallersCleanup;
 
   packages = mapAttrsToList (name: package: package // { inherit name; }) cfg;
 
@@ -41,10 +42,22 @@ let
         ${escapeShellArg choiceChanges} \
         ${escapeShellArg (boolToString package.requiresReboot)} \
         ${escapeShellArg approval} \
+        ${escapeShellArg package.uninstall} \
         ${receiptArgs}
     '';
 in
 {
+  options.system.pkgInstallersCleanup = mkOption {
+    type = types.bool;
+    default = false;
+    description = ''
+      When enabled, activation runs the persisted `uninstall` script for
+      entries that are no longer present in `system.pkgInstallers`, then
+      removes their state and uninstall script. No generic payload deletion is
+      attempted when an entry has no uninstall script.
+    '';
+  };
+
   options.system.pkgInstallers = mkOption {
     type = types.attrsOf (
       types.submodule (
@@ -134,6 +147,19 @@ in
                 verification, before the state file is updated.
               '';
             };
+
+            uninstall = mkOption {
+              type = types.lines;
+              default = "";
+              description = ''
+                Optional shell commands run when this entry is removed from
+                `system.pkgInstallers` with `system.pkgInstallersCleanup`
+                enabled. The script is persisted in the state directory while
+                this entry is configured so it remains available after removal.
+                Use it for package-specific cleanup such as booting out launchd
+                services, forgetting receipts, or deleting `/Library` paths.
+              '';
+            };
           };
         }
       )
@@ -161,11 +187,17 @@ in
   };
 
   config = {
-    system.activationScripts.pkgInstallers.text = optionalString (cfg != { }) ''
-      pkg_installers_state_dir="''${PKG_INSTALLERS_STATE_DIR:-${stateDir}}"
-      mkdir -p "$pkg_installers_state_dir"
+    system.activationScripts.pkgInstallers.text = optionalString (cfg != { } || cleanup) ''
+        pkg_installers_state_dir="''${PKG_INSTALLERS_STATE_DIR:-${stateDir}}"
+        mkdir -p "$pkg_installers_state_dir"
+        cleanup_enabled=${escapeShellArg (boolToString cleanup)}
+        desired_state_names=( ${
+          concatStringsSep " " (
+            map (package: escapeShellArg (lib.strings.sanitizeDerivationName package.name)) packages
+          )
+        } )
 
-      install_pkg() {
+        install_pkg() {
         local index="$1"
         local name="$2"
         local state_name="$3"
@@ -174,11 +206,20 @@ in
         local choices="$6"
         local requires_reboot="$7"
         local approval="$8"
-        shift 8
+        local uninstall="$9"
+        shift 9
 
         local receipts=( "$@" )
         local state_file="$pkg_installers_state_dir/$state_name.state"
+        local uninstall_file="$pkg_installers_state_dir/$state_name.uninstall"
         local state_value="$pkg_path|$version"
+
+        if [[ -n "$uninstall" ]]; then
+          printf '%s\n' "$uninstall" > "$uninstall_file.tmp"
+          mv "$uninstall_file.tmp" "$uninstall_file"
+        else
+          rm -f "$uninstall_file"
+        fi
 
         if [[ -f "$state_file" ]] && [[ "$(cat "$state_file")" == "$state_value" ]]; then
           local missing_receipt=0
@@ -241,8 +282,42 @@ in
         fi
       }
 
-      ${concatStringsSep "\n" (imap0 renderHooks packages)}
-      ${concatStringsSep "\n" (imap0 renderInvocation packages)}
+        cleanup_pkg_installers() {
+          local state_file state_name desired_name desired uninstall_file
+          for state_file in "$pkg_installers_state_dir"/*.state; do
+            [[ -e "$state_file" ]] || continue
+            state_name="''${state_file##*/}"
+            state_name="''${state_name%.state}"
+            desired=0
+            for desired_name in "''${desired_state_names[@]}"; do
+              if [[ "$state_name" == "$desired_name" ]]; then
+                desired=1
+                break
+              fi
+            done
+            if (( desired )); then
+              continue
+            fi
+            echo "pkg-installers: removing $state_name" >&2
+            uninstall_file="$pkg_installers_state_dir/$state_name.uninstall"
+            if [[ -f "$uninstall_file" ]]; then
+              if ! PKG_INSTALLER_NAME="$state_name" bash "$uninstall_file"; then
+                echo >&2 "pkg-installers: failed to uninstall $state_name"
+                return 1
+              fi
+            else
+              echo >&2 "pkg-installers: no uninstall script recorded for $state_name"
+            fi
+            rm -f "$state_file" "$uninstall_file"
+          done
+        }
+
+        ${concatStringsSep "\n" (imap0 renderHooks packages)}
+        ${concatStringsSep "\n" (imap0 renderInvocation packages)}
+
+        if [[ "$cleanup_enabled" == "true" ]]; then
+          cleanup_pkg_installers
+        fi
     '';
   };
 }

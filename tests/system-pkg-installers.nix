@@ -42,6 +42,8 @@ let
   activationScript = pkgs.writeText "pkg-installers-activation" config.system.activationScripts.pkgInstallers.text;
 in
 {
+  system.pkgInstallersCleanup = true;
+
   system.pkgInstallers = {
     demo = {
       package = fakePackage;
@@ -56,6 +58,7 @@ in
       requiresApproval = "Approve the system extension in System Settings";
       preInstall = "echo pre-install demo hook >&2";
       postInstall = "echo post-install demo hook >&2";
+      uninstall = "echo uninstall demo hook >&2";
     };
 
     simple = {
@@ -86,10 +89,13 @@ in
 
     grep 'pre-install demo hook' ${config.out}/activate
     grep 'post-install demo hook' ${config.out}/activate
+    grep 'uninstall demo hook' ${config.out}/activate
     grep 'PKG_INSTALLER_NAME' ${config.out}/activate
 
     grep 'PKG_INSTALLERS_STATE_DIR' ${config.out}/activate
     grep 'state_value="\$pkg_path|\$version"' ${config.out}/activate
+    grep 'cleanup_enabled=true' ${config.out}/activate
+    grep 'cleanup_pkg_installers' ${config.out}/activate
 
     echo "checking pkg installer behavior with fake tools" >&2
     export FAKE_LOG="$TMPDIR/installer.log"
@@ -97,8 +103,12 @@ in
     export FAKE_RECEIPTS="com.example.demo com.example.demo-helper com.example.simple"
     export PATH=${fakeTools}/bin:$PATH
     export PKG_INSTALLERS_STATE_DIR="$TMPDIR/state"
-    mkdir -p "$FAKE_RECEIPT_DIR"
+    mkdir -p "$FAKE_RECEIPT_DIR" "$PKG_INSTALLERS_STATE_DIR"
     : > "$FAKE_LOG"
+    printf 'old|0\n' > "$PKG_INSTALLERS_STATE_DIR/obsolete.state"
+    cat > "$PKG_INSTALLERS_STATE_DIR/obsolete.uninstall" <<'EOF'
+    echo obsolete-uninstall >> "$FAKE_LOG"
+    EOF
 
     ${pkgs.bash}/bin/bash -e ${activationScript} 2> "$TMPDIR/first.err"
     test "$(grep -c '^installer ' "$FAKE_LOG")" -eq 2
@@ -109,6 +119,12 @@ in
     grep -q 'manual approval' "$TMPDIR/first.err"
     test -f "$PKG_INSTALLERS_STATE_DIR/demo.state"
     test -f "$PKG_INSTALLERS_STATE_DIR/simple.state"
+    grep -q 'uninstall demo hook' "$PKG_INSTALLERS_STATE_DIR/demo.uninstall"
+    test ! -e "$PKG_INSTALLERS_STATE_DIR/simple.uninstall"
+    grep -q '^obsolete-uninstall$' "$FAKE_LOG"
+    grep -q 'pkg-installers: removing obsolete' "$TMPDIR/first.err"
+    test ! -e "$PKG_INSTALLERS_STATE_DIR/obsolete.state"
+    test ! -e "$PKG_INSTALLERS_STATE_DIR/obsolete.uninstall"
 
     echo "checking pkg installer skips unchanged payloads" >&2
     ${pkgs.bash}/bin/bash -e ${activationScript} 2> "$TMPDIR/second.err"
