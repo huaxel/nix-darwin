@@ -94,7 +94,41 @@ in
     };
 
     system.requiresPrimaryUser =
-      mapAttrsToList (
+      concatMap
+        (
+          scope:
+          mapAttrsToList (
+            name: value:
+            mkIf (value != null) (showOption [
+              "system"
+              "defaults"
+              scope
+              name
+            ])
+          ) (if scope == "dock" then dockFiltered else cfg.${scope})
+        )
+        [
+          "CustomUserPreferences"
+          ".GlobalPreferences"
+          "LaunchServices"
+          "NSGlobalDomain"
+          "menuExtraClock"
+          "desktopservices"
+          "dock"
+          "finder"
+          "hitoolbox"
+          "magicmouse"
+          "screencapture"
+          "screensaver"
+          "spaces"
+          "trackpad"
+          "universalaccess"
+          "ActivityMonitor"
+          "WindowManager"
+          "controlcenter"
+        ]
+      # Empty key lists generate no commands, so they need no primary user.
+      ++ mapAttrsToList (
         name: keys:
         mkIf (keys != [ ]) (showOption [
           "system"
@@ -102,41 +136,7 @@ in
           "deleteUserPreferences"
           name
         ])
-      ) cfg.deleteUserPreferences
-      ++
-        concatMap
-          (
-            scope:
-            mapAttrsToList (
-              name: value:
-              mkIf (value != null) (showOption [
-                "system"
-                "defaults"
-                scope
-                name
-              ])
-            ) (if scope == "dock" then dockFiltered else cfg.${scope})
-          )
-          [
-            "CustomUserPreferences"
-            ".GlobalPreferences"
-            "LaunchServices"
-            "NSGlobalDomain"
-            "menuExtraClock"
-            "desktopservices"
-            "dock"
-            "finder"
-            "hitoolbox"
-            "magicmouse"
-            "screencapture"
-            "screensaver"
-            "spaces"
-            "trackpad"
-            "universalaccess"
-            "ActivityMonitor"
-            "WindowManager"
-            "controlcenter"
-          ];
+      ) cfg.deleteUserPreferences;
 
     system.activationScripts.defaults.text =
       mkIfLists
