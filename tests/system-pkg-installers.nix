@@ -16,8 +16,6 @@ let
     touch $out/FakeBundle.pkg/Contents/Info.plist
   '';
 
-  fakeChoices = pkgs.writeText "fake-choices.xml" "<choices/>";
-
   fakeTools = pkgs.runCommand "fake-pkg-tools" { } ''
     mkdir -p $out/bin
     cat > $out/bin/installer <<'SCRIPT'
@@ -58,7 +56,8 @@ in
         "com.example.demo-helper"
       ];
       version = "1.2.3";
-      choiceChanges = fakeChoices;
+      # A literal local path must be copied to the store, not referenced in place.
+      choiceChanges = ./fixtures/system-pkg-installers/choices.xml;
       requiresReboot = true;
       requiresApproval = "Approve the system extension in System Settings";
       preInstall = "echo pre-install demo hook >&2";
@@ -92,6 +91,8 @@ in
     grep 'pkg-installers: note: .*manual approval' ${config.out}/activate
     grep 'installer -pkg' ${config.out}/activate
     grep 'applyChoiceChangesXML' ${config.out}/activate
+    grep -E '/nix/store/[a-z0-9]{32}-choices\.xml' ${config.out}/activate
+    ! grep -F 'fixtures/system-pkg-installers/choices.xml' ${config.out}/activate
 
     grep 'com.example.demo' ${config.out}/activate
     grep 'com.example.demo-helper' ${config.out}/activate

@@ -25,7 +25,10 @@ let
   renderInvocation =
     index: package:
     let
-      choiceChanges = optionalString (package.choiceChanges != null) (toString package.choiceChanges);
+      # Interpolate (rather than toString) so local paths are copied to the
+      # store: activation must not depend on files outside the closure, and the
+      # state key must change when the XML contents change.
+      choiceChanges = optionalString (package.choiceChanges != null) "${package.choiceChanges}";
       approval = optionalString (package.requiresApproval != null) package.requiresApproval;
       stateName = stateNameOf package.name;
       receiptArgs = concatStringsSep " " (map escapeShellArg package.receipts);
@@ -46,6 +49,10 @@ let
     '';
 in
 {
+  meta.maintainers = [
+    lib.maintainers.huaxel or "huaxel"
+  ];
+
   options.system.pkgInstallersCleanup = mkOption {
     type = types.bool;
     default = false;
@@ -75,9 +82,12 @@ in
               type = types.singleLineStr;
               default = "${config.package}";
               defaultText = literalExpression "package";
+              example = literalExpression ''"''${pkgs.example-pkg}/Example.pkg"'';
               description = ''
                 Path to the `.pkg` (or `.mpkg`) file or bundle directory passed
-                to `installer -pkg`.
+                to `installer -pkg`. The default only works when the `package`
+                output is itself the installer; set this explicitly when the
+                derivation output is a directory containing the `.pkg`.
               '';
             };
 
