@@ -29,7 +29,7 @@ action and records what it did.
   bundles (default for `home.stateVersion >= 25.11`, otherwise `linkApps`
   symlinks into the unindexed `/nix` store).
 - `programs.mas` installs App Store apps via Nix-owned `mas`.
-- Local nix-darwin branch `pkg-installers` (not yet upstream) adds
+- Branch `pkg-installers` on `huaxel/nix-darwin` (not yet upstream) adds
   `system.pkgInstallers`: declarative `.pkg` installs with receipt tracking,
   choice XML, pre/post hooks, reboot/approval notices, and opt-in cleanup.
 - `homebrew.*` remains the only way to install casks today; it delegates to
@@ -208,6 +208,12 @@ Analogous to Homebrew cask `auto_updates true`:
 - **Ownership vs self-updates**: activation runs as root; Sparkle needs a
   writable bundle. Chown strategy (`primaryUser`/admin) must be explicit, and
   differs between Nix-owned and delegated apps.
+- **Pre-existing bundles**: the prototype refuses to replace a bundle it did
+  not install unless `adoptExisting = true`, since an adopted bundle is
+  replaced immediately and deleted by cleanup later (Homebrew similarly
+  refuses without `--force`).
+- **Changing `destination`**: the old copy is not removed when an entry's
+  destination changes; it is left behind for the user to delete.
 - **Cleanup of drifted bundles**: deleting an app the vendor updated is
   destructive; default cleanup should be conservative and documented.
 - **App Management TCC**: updating notarized bundles requires permission in

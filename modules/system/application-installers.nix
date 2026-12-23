@@ -91,10 +91,15 @@ let
         ${escapeShellArg effectiveOwner} \
         ${escapeShellArg (boolToString app.verifySignature)} \
         ${escapeShellArg approval} \
-        ${escapeShellArg app.uninstall}
+        ${escapeShellArg app.uninstall} \
+        ${escapeShellArg (boolToString app.adoptExisting)}
     '';
 in
 {
+  meta.maintainers = [
+    lib.maintainers.huaxel or "huaxel"
+  ];
+
   options.system.applicationInstallersCleanup = mkOption {
     type = types.bool;
     default = false;
@@ -179,6 +184,18 @@ in
                 Verify the source `.app` bundle with
                 `codesign --verify --strict` when `codesign` is available and
                 the bundle is signed.
+              '';
+            };
+
+            adoptExisting = mkOption {
+              type = types.bool;
+              default = false;
+              description = ''
+                Whether to take over a bundle that already exists at the
+                destination but was not installed by this entry (for example a
+                manually installed copy). By default activation fails instead
+                of replacing it, because an adopted bundle is replaced now and
+                deleted by {option}`system.applicationInstallersCleanup` later.
               '';
             };
 
@@ -366,6 +383,7 @@ in
         local verify_sig="$9"
         local approval="''${10}"
         local uninstall="''${11}"
+        local adopt_existing="''${12}"
 
         if [[ -n "''${APPLICATION_INSTALLERS_DEST_DIR:-}" ]]; then
           dest_dir="$APPLICATION_INSTALLERS_DEST_DIR"
@@ -402,6 +420,16 @@ in
             fi
           done
           app_seen_bundle_ids+=( "$bundle_id" )
+        fi
+
+        # Never replace (and later clean up) a bundle this entry did not install
+        # unless the user explicitly opts in.
+        if [[ ( -e "$dest_bundle" || -L "$dest_bundle" ) && "$adopt_existing" != "true" ]]; then
+          if [[ ! -f "$state_file" || "$(app_read_state_field "$state_file" dest)" != "$dest_bundle" ]]; then
+            echo >&2 "application-installers: refusing to replace $dest_bundle for $name: it was not installed by nix-darwin"
+            echo >&2 "application-installers: remove it, or set system.applicationInstallers.$name.adoptExisting = true"
+            return 1
+          fi
         fi
 
         if [[ "$auto_updates" == "true" && -d "$dest_bundle" ]]; then
@@ -484,6 +512,7 @@ in
             chmod -R u+w "$staging" 2>/dev/null || true
             rm -rf "$staging"
             echo >&2 "application-installers: failed to back up existing $dest_bundle"
+            echo >&2 "application-installers: replacing a notarized app may require App Management permission (System Settings > Privacy & Security > App Management)"
             return 1
           fi
         fi

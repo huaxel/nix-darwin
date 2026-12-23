@@ -41,6 +41,13 @@ let
     version = "2.0.0";
   };
 
+  adoptedApp = mkFakeApp {
+    name = "adopted-app";
+    bundleName = "Adopted.app";
+    bundleId = "com.example.adopted";
+    version = "3.0.0";
+  };
+
   fakeTools = pkgs.runCommand "fake-app-tools" { } ''
     mkdir -p $out/bin
 
@@ -89,6 +96,7 @@ let
   '';
 
   activationScript = pkgs.writeText "application-installers-activation" config.system.activationScripts.applicationInstallers.text;
+
 in
 {
   system.applicationInstallersCleanup = true;
@@ -105,6 +113,12 @@ in
       source = sparkleApp;
       bundle = "Sparkle.app";
       autoUpdates = true;
+    };
+
+    adopted = {
+      source = adoptedApp;
+      bundle = "Adopted.app";
+      adoptExisting = true;
     };
   };
 
@@ -160,9 +174,15 @@ in
     echo "drifted-uninstall-should-not-run" >> "$FAKE_LOG"
     EOF
 
+    # A manually installed copy that `adoptExisting` allows nix-darwin to take over.
+    mkdir -p "$APPLICATION_INSTALLERS_DEST_DIR/Adopted.app/Contents"
+    echo manual-copy > "$APPLICATION_INSTALLERS_DEST_DIR/Adopted.app/Contents/USER_FILE"
+
     ${pkgs.bash}/bin/bash -e -o pipefail ${activationScript} 2> "$TMPDIR/first.err"
-    test "$(grep -c '^ditto ' "$FAKE_LOG")" -eq 2
-    test "$(grep -c '^lsregister ' "$FAKE_LOG")" -eq 2
+    test "$(grep -c '^ditto ' "$FAKE_LOG")" -eq 3
+    test "$(grep -c '^lsregister ' "$FAKE_LOG")" -eq 3
+    test ! -e "$APPLICATION_INSTALLERS_DEST_DIR/Adopted.app/Contents/USER_FILE"
+    grep -q '^version=3\.0\.0$' "$APPLICATION_INSTALLERS_STATE_DIR/adopted.state"
     test -d "$APPLICATION_INSTALLERS_DEST_DIR/Managed.app"
     test -d "$APPLICATION_INSTALLERS_DEST_DIR/Sparkle.app"
     test -f "$APPLICATION_INSTALLERS_STATE_DIR/managed.state"
@@ -186,7 +206,7 @@ in
 
     echo "checking unchanged apps are skipped" >&2
     ${pkgs.bash}/bin/bash -e -o pipefail ${activationScript} 2> "$TMPDIR/second.err"
-    test "$(grep -c '^ditto ' "$FAKE_LOG")" -eq 2
+    test "$(grep -c '^ditto ' "$FAKE_LOG")" -eq 3
     test ! -s "$TMPDIR/second.err"
 
     echo "checking autoUpdates preserves vendor-updated bundle and reports drift" >&2
@@ -195,7 +215,7 @@ in
     CFBundleShortVersionString=2.5.0
     EOF
     ${pkgs.bash}/bin/bash -e -o pipefail ${activationScript} 2> "$TMPDIR/drift.err"
-    test "$(grep -c '^ditto ' "$FAKE_LOG")" -eq 2
+    test "$(grep -c '^ditto ' "$FAKE_LOG")" -eq 3
     grep -q 'sparkle drifted (installed 2.5.0, pinned 2.0.0)' "$TMPDIR/drift.err"
     grep -q 'CFBundleShortVersionString=2.5.0' "$APPLICATION_INSTALLERS_DEST_DIR/Sparkle.app/Contents/Info.plist"
 
@@ -215,5 +235,20 @@ in
     test ! -e "$APPLICATION_INSTALLERS_STATE_DIR/managed.state"
     test ! -e "$APPLICATION_INSTALLERS_STATE_DIR/managed.uninstall"
     test ! -e "$APPLICATION_INSTALLERS_DEST_DIR/Managed.app"
+
+    echo "checking an unmanaged pre-existing bundle is never replaced" >&2
+    chmod -R u+w "$APPLICATION_INSTALLERS_DEST_DIR" 2>/dev/null || true
+    rm -rf "$APPLICATION_INSTALLERS_STATE_DIR"/* "$APPLICATION_INSTALLERS_DEST_DIR"/*
+    mkdir -p "$APPLICATION_INSTALLERS_DEST_DIR/Managed.app/Contents"
+    echo user-data > "$APPLICATION_INSTALLERS_DEST_DIR/Managed.app/Contents/USER_FILE"
+    if ${pkgs.bash}/bin/bash -e -o pipefail ${activationScript} 2> "$TMPDIR/unmanaged.err"; then
+      echo "expected unmanaged bundle to fail activation" >&2
+      exit 1
+    fi
+    grep -q 'refusing to replace .*Managed.app' "$TMPDIR/unmanaged.err"
+    grep -q 'adoptExisting = true' "$TMPDIR/unmanaged.err"
+    test -e "$APPLICATION_INSTALLERS_DEST_DIR/Managed.app/Contents/USER_FILE"
+    test ! -e "$APPLICATION_INSTALLERS_STATE_DIR/managed.state"
+
   '';
 }
