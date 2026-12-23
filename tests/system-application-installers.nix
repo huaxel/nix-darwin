@@ -250,5 +250,29 @@ in
     test -e "$APPLICATION_INSTALLERS_DEST_DIR/Managed.app/Contents/USER_FILE"
     test ! -e "$APPLICATION_INSTALLERS_STATE_DIR/managed.state"
 
+    echo "checking a changed destination removes the previous copy" >&2
+    chmod -R u+w "$APPLICATION_INSTALLERS_DEST_DIR" 2>/dev/null || true
+    rm -rf "$APPLICATION_INSTALLERS_STATE_DIR"/* "$APPLICATION_INSTALLERS_DEST_DIR"
+    old_dir="$TMPDIR/OldApplications" new_dir="$TMPDIR/NewApplications"
+    APPLICATION_INSTALLERS_DEST_DIR="$old_dir" ${pkgs.bash}/bin/bash -e -o pipefail ${activationScript} 2> "$TMPDIR/move-1.err"
+    test -d "$old_dir/Managed.app" && test -d "$old_dir/Sparkle.app" && test -d "$old_dir/Adopted.app"
+    # The vendor updater has replaced Sparkle at the old location.
+    chmod -R u+w "$old_dir/Sparkle.app"
+    sed -i 's/^CFBundleShortVersionString=.*/CFBundleShortVersionString=2.5.0/' "$old_dir/Sparkle.app/Contents/Info.plist"
+
+    APPLICATION_INSTALLERS_DEST_DIR="$new_dir" ${pkgs.bash}/bin/bash -e -o pipefail ${activationScript} 2> "$TMPDIR/move-2.err"
+    cat "$TMPDIR/move-2.err" >&2
+    test -d "$new_dir/Managed.app" && test -d "$new_dir/Sparkle.app" && test -d "$new_dir/Adopted.app"
+    test ! -e "$old_dir/Managed.app"
+    test ! -e "$old_dir/Adopted.app"
+    grep -q "removing previous copy of managed at $old_dir/Managed.app" "$TMPDIR/move-2.err"
+    test -d "$old_dir/Sparkle.app"
+    grep -q "keeping drifted autoUpdates bundle $old_dir/Sparkle.app" "$TMPDIR/move-2.err"
+    grep -qx "dest=$new_dir/Managed.app" "$APPLICATION_INSTALLERS_STATE_DIR/managed.state"
+    grep -qx "dest=$new_dir/Sparkle.app" "$APPLICATION_INSTALLERS_STATE_DIR/sparkle.state"
+
+    echo "checking a moved entry is then stable" >&2
+    APPLICATION_INSTALLERS_DEST_DIR="$new_dir" ${pkgs.bash}/bin/bash -e -o pipefail ${activationScript} 2> "$TMPDIR/move-3.err"
+    test ! -s "$TMPDIR/move-3.err"
   '';
 }

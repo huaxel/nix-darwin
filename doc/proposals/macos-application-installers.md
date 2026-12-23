@@ -212,8 +212,9 @@ Analogous to Homebrew cask `auto_updates true`:
   not install unless `adoptExisting = true`, since an adopted bundle is
   replaced immediately and deleted by cleanup later (Homebrew similarly
   refuses without `--force`).
-- **Changing `destination`**: the old copy is not removed when an entry's
-  destination changes; it is left behind for the user to delete.
+- **Changing `destination`**: the copy at the old location is removed after
+  the new one is installed, except a drifted `autoUpdates` bundle, which is
+  kept (same rule as cleanup).
 - **Cleanup of drifted bundles**: deleting an app the vendor updated is
   destructive; default cleanup should be conservative and documented.
 - **App Management TCC**: updating notarized bundles requires permission in

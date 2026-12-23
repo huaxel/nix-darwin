@@ -533,16 +533,56 @@ in
 
         app_register_ls "$dest_bundle"
         app_persist_uninstall "$uninstall_file" "$uninstall"
+
+        # Record the new location before touching the old one, so a failed
+        # removal cannot make the next activation treat the new copy as
+        # unmanaged.
+        local moved_from moved_version moved_auto
+        moved_from="$(app_read_state_field "$state_file" dest)"
+        moved_version="$(app_read_state_field "$state_file" version)"
+        moved_auto="$(app_read_state_field "$state_file" auto_updates)"
         app_write_state "$state_file" "$source_path" "$version" "$dest_bundle" "$bundle_id" "$auto_updates"
+
+        # The entry moved: remove the copy it installed at the old destination
+        # so the bundle does not exist twice.
+        if [[ -n "$moved_from" && "$moved_from" != "$dest_bundle" ]] && [[ -e "$moved_from" || -L "$moved_from" ]]; then
+          if app_is_drifted_auto_update "$moved_from" "$moved_version" "$moved_auto"; then
+            echo >&2 "application-installers: note: keeping drifted autoUpdates bundle $moved_from after $name moved to $dest_bundle"
+          else
+            echo >&2 "application-installers: removing previous copy of $name at $moved_from"
+            app_remove_bundle "$moved_from"
+          fi
+        fi
 
         if [[ -n "$approval" ]]; then
           echo >&2 "application-installers: note: $name may require manual approval: $approval"
         fi
       }
 
+      # Succeeds when an autoUpdates bundle's installed version differs from the
+      # recorded one, i.e. the vendor updater has replaced what nix-darwin put
+      # there and deleting it would lose those updates.
+      app_is_drifted_auto_update() {
+        local bundle="$1" recorded_version="$2" recorded_auto="$3" installed_version
+        [[ "$recorded_auto" == "true" && -f "$bundle/Contents/Info.plist" && -n "$recorded_version" ]] || return 1
+        installed_version="$(app_read_plist_key "$bundle/Contents/Info.plist" CFBundleShortVersionString)"
+        [[ -n "$installed_version" && "$installed_version" != "$recorded_version" ]]
+      }
+
+      app_remove_bundle() {
+        local bundle="$1"
+        if [[ "$bundle" == /*.app && "$bundle" != "/.app" && "$bundle" != *"/../"* && "$bundle" != *"/.." ]]; then
+          chmod -R u+w "$bundle" 2>/dev/null || true
+          rm -rf "$bundle"
+        else
+          echo >&2 "application-installers: refusing to remove unsafe destination path: $bundle"
+          return 1
+        fi
+      }
+
       cleanup_application_installers() {
         local state_file state_name desired_name desired uninstall_file
-        local recorded_dest recorded_version recorded_auto installed_version
+        local recorded_dest recorded_version recorded_auto
         for state_file in "$app_installers_state_dir"/*.state; do
           [[ -e "$state_file" ]] || continue
           state_name="''${state_file##*/}"
@@ -562,13 +602,10 @@ in
           recorded_dest="$(app_read_state_field "$state_file" dest)"
           recorded_version="$(app_read_state_field "$state_file" version)"
           recorded_auto="$(app_read_state_field "$state_file" auto_updates)"
-          if [[ -n "$recorded_dest" && -d "$recorded_dest" && "$recorded_auto" == "true" && -f "$recorded_dest/Contents/Info.plist" ]]; then
-            installed_version="$(app_read_plist_key "$recorded_dest/Contents/Info.plist" CFBundleShortVersionString)"
-            if [[ -n "$recorded_version" && -n "$installed_version" && "$installed_version" != "$recorded_version" ]]; then
-              echo >&2 "application-installers: note: keeping drifted autoUpdates bundle $recorded_dest (installed $installed_version, recorded $recorded_version)"
-              rm -f "$state_file" "$uninstall_file"
-              continue
-            fi
+          if [[ -n "$recorded_dest" && -d "$recorded_dest" ]] && app_is_drifted_auto_update "$recorded_dest" "$recorded_version" "$recorded_auto"; then
+            echo >&2 "application-installers: note: keeping drifted autoUpdates bundle $recorded_dest (recorded $recorded_version)"
+            rm -f "$state_file" "$uninstall_file"
+            continue
           fi
           if [[ -f "$uninstall_file" ]]; then
             if ! APPLICATION_INSTALLER_NAME="$state_name" "$BASH" -e -o pipefail "$uninstall_file"; then
@@ -577,13 +614,7 @@ in
             fi
           fi
           if [[ -n "$recorded_dest" && ( -d "$recorded_dest" || -L "$recorded_dest" ) ]]; then
-            if [[ "$recorded_dest" == /*.app && "$recorded_dest" != "/.app" && "$recorded_dest" != *"/../"* && "$recorded_dest" != *"/.." ]]; then
-              chmod -R u+w "$recorded_dest" 2>/dev/null || true
-              rm -rf "$recorded_dest"
-            else
-              echo >&2 "application-installers: refusing to remove unsafe destination path: $recorded_dest"
-              return 1
-            fi
+            app_remove_bundle "$recorded_dest"
           fi
           rm -f "$state_file" "$uninstall_file"
         done
