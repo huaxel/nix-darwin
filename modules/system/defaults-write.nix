@@ -94,40 +94,49 @@ in
     };
 
     system.requiresPrimaryUser =
-      concatMap
-        (
-          scope:
-          mapAttrsToList (
-            name: value:
-            mkIf (value != null) (showOption [
-              "system"
-              "defaults"
-              scope
-              name
-            ])
-          ) (if scope == "dock" then dockFiltered else cfg.${scope})
-        )
-        [
-          "CustomUserPreferences"
+      mapAttrsToList (
+        name: keys:
+        mkIf (keys != [ ]) (showOption [
+          "system"
+          "defaults"
           "deleteUserPreferences"
-          ".GlobalPreferences"
-          "LaunchServices"
-          "NSGlobalDomain"
-          "menuExtraClock"
-          "desktopservices"
-          "dock"
-          "finder"
-          "hitoolbox"
-          "magicmouse"
-          "screencapture"
-          "screensaver"
-          "spaces"
-          "trackpad"
-          "universalaccess"
-          "ActivityMonitor"
-          "WindowManager"
-          "controlcenter"
-        ];
+          name
+        ])
+      ) cfg.deleteUserPreferences
+      ++
+        concatMap
+          (
+            scope:
+            mapAttrsToList (
+              name: value:
+              mkIf (value != null) (showOption [
+                "system"
+                "defaults"
+                scope
+                name
+              ])
+            ) (if scope == "dock" then dockFiltered else cfg.${scope})
+          )
+          [
+            "CustomUserPreferences"
+            ".GlobalPreferences"
+            "LaunchServices"
+            "NSGlobalDomain"
+            "menuExtraClock"
+            "desktopservices"
+            "dock"
+            "finder"
+            "hitoolbox"
+            "magicmouse"
+            "screencapture"
+            "screensaver"
+            "spaces"
+            "trackpad"
+            "universalaccess"
+            "ActivityMonitor"
+            "WindowManager"
+            "controlcenter"
+          ];
 
     system.activationScripts.defaults.text =
       mkIfLists
